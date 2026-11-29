@@ -74,9 +74,38 @@ python -m ruff check .
 
 To apply Black formatting locally, run `python -m black .`.
 
+Install the pre-commit hook once after installing the development dependencies:
+
+```bash
+python -m pre_commit install
+```
+
+Run every configured quality check against the complete repository at any time:
+
+```bash
+python -m pre_commit run --all-files
+```
+
 Public modules, classes, and functions must use type annotations and NumPy-style
 docstrings. Contributions should remain focused and include tests for new
 behavior.
+
+## Continuous integration
+
+Pull requests targeting `main` run the test suite on Ubuntu, Windows, and macOS
+with representative Python 3.10 and 3.12 environments. A separate quality job
+checks Black, Ruff, and every pre-commit hook. The same workflows also run after
+changes are merged into `main`.
+
+## Contributing
+
+1. Open or select an issue that defines the change.
+2. Create a focused branch from an up-to-date `main` branch.
+3. Implement the change with tests and run the development checks above.
+4. Create a meaningful commit that references the issue when appropriate.
+5. Open a pull request against `main` and link the issue.
+6. Request a peer review and resolve review or CI feedback.
+7. Merge only after the required review and CI checks succeed.
 
 ## License
 
