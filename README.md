@@ -1,26 +1,46 @@
 # PortabilityGuard
 
-PortabilityGuard is a planned Python static-analysis library for detecting code
-that may behave differently on Windows, Linux, and macOS. Its goal is to help
-developers identify portability risks early, with findings that are predictable,
-actionable, and suitable for both automation and local development.
+PortabilityGuard is a Python static-analysis library under development for
+detecting code that may behave differently on Windows, Linux, and macOS. Its
+goal is to help developers identify portability risks early, with findings that
+are predictable, actionable, and suitable for both automation and local
+development.
 
 > [!IMPORTANT]
-> PortabilityGuard is at an early foundation stage. The package can be installed
-> and imported, but the analysis engine, portability rules, and command-line
-> interface have not been implemented yet.
+> PortabilityGuard is at an early foundation stage. The shared AST engine and
+> public Python API are implemented, but portability detector rules and the
+> command-line interface are not available yet.
 
 ## Scope
 
-The project will eventually provide:
+The project currently provides:
 
-- a single-pass Python AST analysis engine;
-- independent, testable portability rules;
-- normalized findings exposed through a Python API; and
-- a command-line interface built on the same public API.
+- a single-pass Python AST analysis engine that never executes analyzed code;
+- a typed contract for caller-supplied, independent rules;
+- immutable, normalized, and deterministically ordered findings; and
+- a public `analyze_source()` Python API.
 
-The planned design is documented in
+Built-in portability rules and a command-line interface remain planned work.
+
+The implemented design and planned boundaries are documented in
 [docs/architecture.md](docs/architecture.md).
+
+## Python API
+
+PortabilityGuard does not ship detector rules yet. Calling the core API without
+supplying rules parses and validates the source, then returns no findings:
+
+```python
+from portabilityguard import analyze_source
+
+findings = analyze_source("print('hello')\n", filename="example.py")
+
+assert findings == ()
+```
+
+Future detectors and custom rules use the same shared AST through the typed
+`Rule` contract. Invalid Python raises `AnalysisSyntaxError` with its source path,
+one-based line, and zero-based column.
 
 ## Requirements
 

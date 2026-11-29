@@ -1,9 +1,9 @@
 # Architecture
 
-This document describes the intended architecture of PortabilityGuard. It is a
-design target, not a description of features that are already implemented. The
-current package contains metadata only; the analysis engine, rules, public API,
-and command-line interface will be delivered separately.
+This document describes the implemented PortabilityGuard analysis core and the
+boundaries reserved for future detector rules and a command-line interface. The
+core parses in-memory Python source, coordinates explicitly supplied rules, and
+returns normalized diagnostics without executing the analyzed code.
 
 ## Design goals
 
@@ -11,13 +11,13 @@ PortabilityGuard should remain easy to extend without coupling individual rules
 to orchestration or presentation concerns. The design favors deterministic
 analysis, explicit types, small public interfaces, and unit-testable components.
 
-## Planned analysis flow
+## Implemented analysis flow
 
 ```text
-Python source
+analyze_source(source, filename, rules)
     |
     v
-Parse each file once into an AST
+Parse source once into an AST
     |
     v
 Apply independent portability rules
@@ -25,48 +25,63 @@ Apply independent portability rules
     v
 Normalize and order findings
     |
-    +------------------+
-    |                  |
-    v                  v
-Python API          CLI output
+Return findings through the Python API
 ```
 
 ### 1. Parse source once
 
-The engine will read each source file and build one `ast.AST`. Parsing belongs
-to the orchestration layer. Rules will receive the parsed tree and immutable
-source context rather than reading or parsing the file themselves. Syntax and
-I/O failures will be converted at the boundary into explicit analysis errors.
+`AnalysisEngine.analyze()` calls `ast.parse()` once for each source string. Every
+rule receives the same `ast.AST` instance and the same immutable `SourceContext`,
+which contains the original source text and its caller-provided path. The core
+performs no filesystem I/O and never evaluates or executes the source.
+
+Invalid Python is converted from `SyntaxError` into `AnalysisSyntaxError`. The
+exception exposes the path, a one-based line, a zero-based column, and the parser
+message so future interfaces do not need to expose raw parser tracebacks.
 
 ### 2. Apply independent rules
 
-Each rule will inspect the shared AST without mutating it or depending on other
-rules. A rule should own one clearly defined portability concern and expose a
-small, typed contract. This separation will make rules independently testable
-and allow the engine to select or compose them without special cases.
+The `Rule` protocol defines one method:
+
+```python
+def analyze(
+    tree: ast.AST,
+    context: SourceContext,
+) -> Iterable[Finding]: ...
+```
+
+Each rule inspects the shared AST without depending on another rule. Rules are
+provided explicitly to the API or engine; there is no hidden registry or global
+mutable state. This keeps future detectors independently testable and allows
+callers to select or compose them without engine special cases.
 
 Rules must not print output, terminate the process, or parse source again. Their
 only analysis result will be zero or more findings.
 
 ### 3. Normalize findings
 
-Rule-specific observations will be converted into a stable finding model. A
-finding is expected to contain at least a rule identifier, message, severity,
-file path, and source location. The engine will validate and sort findings so
-API and CLI consumers receive the same deterministic result.
+Rules return immutable `Finding` values containing a rule identifier, message,
+`Severity`, path, one-based line, and zero-based column. The model validates its
+required text and location fields.
 
-### 4. Expose API and CLI
+The engine sorts aggregated findings primarily by path, line, column, and rule
+identifier. Severity and message provide deterministic tie-breakers when those
+primary fields are identical. The result is returned as an immutable tuple.
 
-The Python API will be the primary interface to the engine. The future CLI will
-be a thin adapter responsible for argument parsing, rendering, and exit codes;
-it will call the public API rather than duplicating analysis logic. This keeps
-the engine reusable by editors, build systems, and other Python applications.
+### 4. Expose the API and reserve the CLI boundary
 
-## Intended package structure
+`analyze_source()` is the public entry point. It constructs an `AnalysisEngine`
+from the supplied rules and delegates parsing and execution to it. With no rules,
+valid source produces an empty tuple; PortabilityGuard currently ships no
+detector implementation.
 
-Only `src/portabilityguard/__init__.py` exists today. The following tree shows
-the intended direction and does not require placeholder modules before their
-corresponding features are implemented.
+The future CLI will remain a thin adapter responsible for argument parsing,
+rendering, and exit codes. It will call this public API instead of duplicating
+analysis logic.
+
+## Current package structure
+
+The current core uses the following package structure:
 
 ```text
 src/portabilityguard/
@@ -74,21 +89,20 @@ src/portabilityguard/
 ├── api.py               # Public analysis entry points
 ├── engine.py            # Parse-once orchestration and rule execution
 ├── findings.py          # Normalized finding types
-├── rules/
-│   ├── __init__.py      # Rule contracts and supported rule registry
-│   └── ...              # One focused module per portability concern
-└── cli.py               # Thin adapter over the public API
+└── rules/
+    └── __init__.py      # Source context and structural rule contract
 
 tests/
-├── test_package.py      # Package smoke test
-├── unit/                # Engine, model, and individual rule tests
-└── integration/         # End-to-end API and CLI behavior
+├── test_api.py          # Public API behavior
+├── test_engine.py       # Parse-once orchestration and safety properties
+├── test_findings.py     # Finding immutability and validation
+├── test_package.py      # Installed-package smoke test
+└── test_rules.py        # Shared context contract
 ```
 
-Exact module names may evolve as concrete requirements are implemented. The
-layer boundaries and one-way dependency direction should remain stable: CLI
-and API depend on the engine, the engine coordinates rules, and rules depend
-only on shared analysis contracts.
+The dependency direction remains one-way: the API delegates to the engine, the
+engine coordinates rules, and rules depend only on the shared context and
+finding contracts.
 
 ## Code conventions
 
@@ -101,8 +115,9 @@ only on shared analysis contracts.
 - Black owns formatting, Ruff owns linting and import ordering, and Pytest owns
   automated tests. Their shared configuration lives in `pyproject.toml`.
 
-## Out of scope for the foundation
+## Planned components
 
-No scanner, portability detector, rule registry, output renderer, or CLI entry
-point is part of the initial project structure. These components should be
-introduced only with their behavior, public contract, and tests.
+No portability detector, directory traversal, rule registry, output renderer,
+or CLI entry point is implemented. Future detector modules should each own one
+portability concern and follow the existing `Rule` protocol. The CLI should be
+introduced only with its behavior, public contract, and tests.
